@@ -173,15 +173,15 @@ async function loadWeekly() {
 function renderBrandCharts(groups) {
   $("brand-charts").innerHTML = groups.filter(g => !g.tab).map(g => {
     const brand = brands[g.brand];
-    const share = pct(g.match, g.model);
-    const progress = g.model ? 100 * g.match / g.model : 0;
-    const ratio = `${number(g.match)} / ${number(g.model)}개`;
-    const chartLabel = `${brand} AI 모델 착장컷 ${number(g.match)}개, 전체 모델 착장컷 ${number(g.model)}개, 비중 ${share}`;
+    const share = pct(g.match, g.total);
+    const progress = g.total ? 100 * g.match / g.total : 0;
+    const ratio = `${number(g.match)} / ${number(g.total)}개`;
+    const chartLabel = `${brand} AI 모델 착장컷 ${number(g.match)}개, 전체 상품 ${number(g.total)}개, 비중 ${share}`;
     const tabs = groups.filter(tab => tab.brand === g.brand && tab.tab).map(tab => `
       <a class="brand-chart-tab" href="#products" data-similar-tab="${esc(tab.brand + ":" + tab.tab)}"
-         aria-label="${esc(`${brand} ${tab.tab} AI 모델 착장컷 ${pct(tab.match, tab.model)} 보기`)}">
-        <span>${esc(tab.tab)}</span><strong>${pct(tab.match, tab.model)}</strong>
-        <small>AI ${number(tab.match)} / 모델 ${number(tab.model)}개</small>
+         aria-label="${esc(`${brand} ${tab.tab} 전체 상품 대비 AI 모델 착장컷 ${pct(tab.match, tab.total)} 보기`)}">
+        <span>${esc(tab.tab)}</span><strong>${pct(tab.match, tab.total)}</strong>
+        <small>AI ${number(tab.match)} / 전체 ${number(tab.total)}개</small>
       </a>`).join("");
     const counts = {product_only: g.product, model: generalModels(g), similar: g.match, review: needsReview(g)};
     const breakdown = Object.entries(kinds).map(([kind, label]) => `
