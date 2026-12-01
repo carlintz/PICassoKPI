@@ -79,11 +79,12 @@ async function select(id) {
   render();
 }
 function renderMetrics(id, s, isWeekly = false) {
+  const share = count => `${pct(count, s.total)} · ${isWeekly ? "신규 상품 대비" : "전체 상품 대비"}`;
   const metrics = [
     [isWeekly ? "신규 상품" : "전체 상품", s.total, isWeekly ? "브랜드·스타일코드별 중복 제외" : "브랜드별 중복 제외"],
-    [kinds.product_only, s.product, pct(s.product, s.total) + (isWeekly ? " · 신규 상품 대비" : " · 전체 대비")],
-    [kinds.model, generalModels(s), pct(generalModels(s), s.model) + " · 전체 모델 착장컷 대비"],
-    [kinds.similar, s.match, pct(s.match, s.model) + " · 전체 모델 착장컷 대비"]
+    [kinds.product_only, s.product, share(s.product)],
+    [kinds.model, generalModels(s), share(generalModels(s))],
+    [kinds.similar, s.match, share(s.match)]
   ];
   $(id).innerHTML = metrics.map(([title, count, label]) =>
     `<div class="metric"><span>${title}</span><strong>${number(count)}</strong><small>${label}</small></div>`).join("");
