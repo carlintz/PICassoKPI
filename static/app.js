@@ -283,15 +283,44 @@ function gallery() {
     const kind = classification(r);
     const label = kinds[kind];
     const key = esc(r.brand + ":" + r.product_id);
-    return `<div class="card-tile"><button class="card" data-product="${key}"><img src="${esc(imageUrl(r))}" alt="" loading="lazy"><span class="card-kind" data-kind="${esc(kind)}">${esc(brands[r.brand])} · ${esc(label)}</span><strong title="${esc(r.name)}">${esc(r.name)}</strong><small>${esc(r.code || "스타일코드 미확인")} · ${esc(r.product_id)}</small></button><label class="card-select" hidden><input type="checkbox" data-select-product="${key}" aria-label="${esc(r.name + " · " + r.product_id + " 선택")}"></label></div>`;
+    const image = imageUrl(r);
+    const thumbnail = image ? `<button type="button" class="thumbnail-trigger" data-preview-product="${key}" aria-label="${esc(r.name + " 썸네일 확대")}">
+        <img src="${esc(image)}" alt="" loading="lazy"><span class="thumbnail-zoom" aria-hidden="true">확대</span>
+      </button>` : '<div class="thumbnail-missing">이미지 없음</div>';
+    return `<div class="card-tile"><div class="card">
+      ${thumbnail}
+      <button type="button" class="card-details" data-product="${key}">
+        <span class="card-kind" data-kind="${esc(kind)}">${esc(brands[r.brand])} · ${esc(label)}</span>
+        <strong title="${esc(r.name)}">${esc(r.name)}</strong><small>${esc(r.code || "스타일코드 미확인")} · ${esc(r.product_id)}</small>
+      </button>
+    </div><label class="card-select" hidden><input type="checkbox" data-select-product="${key}" aria-label="${esc(r.name + " · " + r.product_id + " 선택")}"></label></div>`;
   }).join("") || "<p>조건에 맞는 상품이 없습니다.</p>";
   $("pagination").innerHTML = `<button id="prev" ${page ? "" : "disabled"}>이전</button><span>${page + 1} / ${pages}</span><button id="next" ${page + 1 < pages ? "" : "disabled"}>다음</button>`;
   renderSelection();
 }
+function previewThumbnail(src, name) {
+  const image = $("thumbnail-preview-image");
+  const status = $("thumbnail-preview-status");
+  $("thumbnail-preview-title").textContent = name;
+  image.alt = `${name} 대표 썸네일`;
+  image.hidden = false;
+  status.hidden = false;
+  status.textContent = "이미지를 불러오는 중입니다.";
+  image.onload = () => { status.hidden = true; };
+  image.onerror = () => {
+    image.hidden = true;
+    status.textContent = "이미지를 불러오지 못했습니다.";
+  };
+  $("thumbnail-preview").showModal();
+  image.src = src;
+}
 function edit(row) {
   editing = {...row, run_id: current.id};
   $("edit-name").textContent = row.name;
-  $("edit-image").src = imageUrl(row);
+  const image = imageUrl(row);
+  $("preview-edit-image").hidden = !image;
+  if (image) $("edit-image").src = image;
+  else $("edit-image").removeAttribute("src");
   $("detail").href = row.detail_url || row.list_url;
   $("item-error").textContent = row.error?.replace("품번: ", "스타일코드: ") || (row.price ? number(row.price) + "원" : "");
   $("edit-code").value = row.code;
@@ -545,8 +574,17 @@ for (const id of ["search", "tab-filter", "kind-filter"]) $(id).oninput = () => 
   gallery();
 };
 $("gallery").onclick = e => {
-  const key = e.target.closest("[data-product]")?.dataset.product;
-  if (key) edit(current.products.find(r => r.brand + ":" + r.product_id === key));
+  const button = e.target.closest("[data-product], [data-preview-product]");
+  if (!button) return;
+  const {product, previewProduct} = button.dataset;
+  const row = current.products.find(r => r.brand + ":" + r.product_id === (product ?? previewProduct));
+  if (previewProduct) previewThumbnail(imageUrl(row), row.name);
+  else edit(row);
+};
+$("preview-edit-image").onclick = () => previewThumbnail($("edit-image").getAttribute("src"), $("edit-name").textContent);
+$("close-thumbnail-preview").onclick = () => $("thumbnail-preview").close();
+$("thumbnail-preview").onclose = () => {
+  if (!$("thumbnail-preview").open) $("thumbnail-preview-image").removeAttribute("src");
 };
 function toggleProduct(box, checked) {
   const key = box.dataset.selectProduct;
