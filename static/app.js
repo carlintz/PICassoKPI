@@ -10,7 +10,7 @@ const kinds = {
 };
 const generalModels = summary => summary.model - summary.match - summary.unclear;
 const needsReview = summary => summary.unknown + summary.unclear;
-const titles = {overview: "신상품 썸네일 현황", products: "상품 검토", settings: "수집 설정", guide: "사용 매뉴얼"};
+const titles = {overview: "신상품 썸네일 현황", recent: "최근 집계", products: "상품 검토", settings: "수집 설정", guide: "사용 매뉴얼"};
 const seedId = "20261124-000000-seed";
 const pageSize = 30;
 const trendLimit = 8;
@@ -26,6 +26,7 @@ let weeklyRuns = [];
 const automaticWeekly = new Map();
 let scheduleDirty = false, logPage = 1, logRequest, loggedJob;
 let referencePreviewRequest;
+let historyMarkup;
 
 async function api(url, options = {}) {
   const headers = new Headers(options.headers);
@@ -54,8 +55,9 @@ function date(value) {
 }
 function go() {
   const hash = location.hash.slice(1);
-  const guideSection = hash.startsWith("guide-") ? $(hash) : null;
-  const active = guideSection?.classList.contains("guide-section") ? "guide" : Object.hasOwn(titles, hash) ? hash : "overview";
+  const anchor = hash === "overall" || hash.startsWith("guide-") ? $(hash) : null;
+  const guideSection = anchor?.classList.contains("guide-section");
+  const active = guideSection ? "guide" : Object.hasOwn(titles, hash) ? hash : "overview";
   for (const key of Object.keys(titles)) {
     $(key).hidden = key !== active;
     document.querySelector(`[data-page="${key}"]`).setAttribute("aria-current", key === active ? "page" : "false");
@@ -64,9 +66,9 @@ function go() {
   if (active === "products") gallery();
   if (active === "overview") loadWeekly();
   if (active === "settings") loadScheduleLogs();
-  if (active === "guide" && guideSection) {
-    guideSection.focus({preventScroll: true});
-    guideSection.scrollIntoView({block: "start"});
+  if (guideSection || hash === "overall") {
+    anchor.focus({preventScroll: true});
+    anchor.scrollIntoView({block: "start"});
   } else if (active === "guide") {
     window.scrollTo(0, 0);
   }
@@ -419,8 +421,6 @@ function render() {
       <td>${number(g.model)}</td>
       <td><a href="#products" data-similar-tab="${esc(g.brand + ":" + g.tab)}" aria-label="${esc(brands[g.brand] + " " + g.tab + " AI 모델 착장컷 보기")}">${number(g.match)}</a></td>
       <td>${pct(g.match, g.total)}</td><td>${pct(g.match, g.model)}</td></tr>`).join("");
-  $("history").innerHTML = state.runs.slice(0, 6).map(r =>
-    `<button class="history-row" data-run="${esc(r.id)}" type="button"><span>${esc(date(r.at))} · ${esc(r.source)}</span><b>${number(r.summary.total)}개 · ${pct(r.summary.model, r.summary.total)}</b></button>`).join("");
   gallery();
 }
 function imageUrl(row) {
@@ -670,6 +670,7 @@ async function sync(initial = false) {
       state = demo.state;
     }
     const {job, runs, schedule} = state;
+    renderHistory();
     const selected = current?.id;
     $("runs").innerHTML = runs.map(r => `<option value="${esc(r.id)}">${esc(date(r.at))} · ${esc(r.source)}</option>`).join("");
     $("runs").value = selected || runs[0]?.id || "";
@@ -687,9 +688,8 @@ async function sync(initial = false) {
     lastJob = job.state;
     if (initial) {
       await select($("runs").value);
-    } else if (current) {
-      renderHistory();
-      if (!$("products").hidden) renderSelection();
+    } else if (current && !$("products").hidden) {
+      renderSelection();
     }
     renderReferences();
     loadWeekly();
@@ -701,8 +701,12 @@ async function sync(initial = false) {
   } finally { syncing = false; }
 }
 function renderHistory() {
-  const existing = $("history").querySelector("[data-run]");
-  if (existing?.dataset.run !== state.runs[0]?.id) render();
+  const markup = state.runs.slice(0, 6).map(r =>
+    `<button class="history-row" data-run="${esc(r.id)}" type="button"><span>${esc(date(r.at))} · ${esc(r.source)}</span><b>${number(r.summary.total)}개 · ${pct(r.summary.model, r.summary.total)}</b></button>`).join("") ||
+    "<p>표시할 집계 기록이 없습니다.</p>";
+  if (markup === historyMarkup) return;
+  $("history").innerHTML = markup;
+  historyMarkup = markup;
 }
 async function action(task) {
   try { await task(); } catch (error) { notice(error.message, true); }
@@ -738,9 +742,19 @@ $("trend-editor-form").onsubmit = e => {
     dates.every((run, index) => run === defaultDates[index]);
   saveTrendPreferences({dates: automatic ? null : dates, rates});
 };
-$("history").onclick = e => {
+$("history").onclick = async e => {
   const id = e.target.closest("[data-run]")?.dataset.run;
-  if (id) action(() => select(id));
+  const list = $("history");
+  if (!id || list.hasAttribute("aria-busy")) return;
+  list.setAttribute("aria-busy", "true");
+  try {
+    await action(async () => {
+      await select(id);
+      if (location.hash === "#recent") location.hash = "overall";
+    });
+  } finally {
+    list.removeAttribute("aria-busy");
+  }
 };
 async function collectNow() {
   await send("/api/collect", {});
