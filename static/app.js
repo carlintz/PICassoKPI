@@ -15,6 +15,9 @@ const seedId = "20261124-000000-seed";
 const pageSize = 30;
 const trendLimit = 8;
 const trendDate = new Intl.DateTimeFormat("en-US", {timeZone: "Asia/Seoul", month: "numeric", day: "numeric"});
+const trendStorageKey = "picasso:trend-display";
+let trendPreferences = readTrendPreferences();
+let trendEditor;
 const selection = new Set();
 let demo, state, current, editing, page = 0, lastJob, syncing = false, uploading = false, loginAction;
 let savingBulk = false;
@@ -92,35 +95,124 @@ function renderMetrics(id, s, isWeekly = false) {
   $(id).innerHTML = metrics.map(([title, count, label]) =>
     `<div class="metric"><span>${title}</span><strong>${number(count)}</strong><small>${label}</small></div>`).join("");
 }
-function trendWindow(runs, id) {
-  const index = runs.findIndex(run => run.id === id);
-  return index === -1 ? [] : runs.slice(index, index + trendLimit).reverse();
+function readTrendPreferences() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(trendStorageKey));
+    return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+  }
+  catch { return {}; }
+}
+function trendScope(id) {
+  return id === "weekly-trend" ? `weekly:${$("weekly-brand").value || "all"}` : "overall";
+}
+function trendRecords(id) {
+  const isWeekly = id === "weekly-trend";
+  const runs = isWeekly || weeklyCatalog?.ready ? weeklyRuns : (state?.runs || []).filter(run => run.id !== seedId);
+  const anchor = isWeekly ? $("weekly-run").value : current?.id;
+  const index = runs.findIndex(run => run.id === anchor);
+  return index === -1 ? [] : runs.slice(index);
+}
+function trendWindow(id, records = trendRecords(id)) {
+  const dates = trendPreferences[trendScope(id)]?.dates;
+  return (Array.isArray(dates) ? records.filter(run => dates.includes(run.id)) : records).slice(0, trendLimit).reverse();
+}
+function trendOverride(scope, run) {
+  const rate = trendPreferences[scope]?.rates?.[run];
+  return Number.isFinite(rate) && rate >= 0 && rate <= 100 ? rate : null;
+}
+function refreshTrend(id) {
+  if (id === "weekly-trend") {
+    loadWeeklyTrend($("weekly-run").value);
+    renderWeeklyTrend();
+  } else renderOverallTrend();
+}
+function openTrendEditor(id) {
+  const records = trendRecords(id);
+  if (!records.length) return;
+  const scope = trendScope(id);
+  const selected = new Set(trendWindow(id, records).map(run => run.id));
+  const defaultDates = records.slice(0, trendLimit).map(run => run.id);
+  const brand = $("weekly-brand").value;
+  const summaries = new Map((weeklyTrend?.entries || []).map(({id: run, data}) =>
+    [run, brand ? data?.brands?.[brand] : data?.summary]));
+  trendEditor = {id, scope, defaultDates};
+  const label = id === "weekly-trend" ? `신규 상품 · ${brands[brand] || "전체 브랜드"}` : "전체 상품";
+  $("trend-editor-title").textContent = `${label} 추이 편집`;
+  $("trend-editor-error").textContent = "";
+  $("trend-editor-rows").innerHTML = records.map(({id: run, at, summary}) => {
+    const checked = selected.has(run);
+    const rate = trendOverride(scope, run);
+    const label = esc(date(at));
+    const original = id === "weekly-trend" ? summaries.get(run) : summary;
+    const placeholder = original?.total ? pct(original.match, original.total).slice(0, -1) : "집계값";
+    return `<div class="trend-editor-row" data-run="${esc(run)}">
+      <label><input type="checkbox" ${checked ? "checked" : ""}><span>${label}</span></label>
+      <label class="trend-rate"><input type="number" min="0" max="100" step="0.1" inputmode="decimal"
+        value="${rate ?? ""}" placeholder="${placeholder}" aria-label="${label} 표시 비중" ${checked ? "" : "disabled"}><span aria-hidden="true">%</span></label>
+    </div>`;
+  }).join("");
+  $("trend-editor").showModal();
+  updateTrendEditor();
+}
+function updateTrendEditor() {
+  const checked = [];
+  for (const row of $("trend-editor-rows").children) {
+    const visible = row.querySelector('[type="checkbox"]').checked;
+    row.querySelector('[type="number"]').disabled = !visible;
+    if (visible) checked.push(row);
+  }
+  const count = checked.length;
+  $("trend-editor-count").textContent = `${count} / ${trendLimit}개 선택`;
+  $("trend-editor-save").disabled = count === 0 || count > trendLimit;
+  $("trend-editor-error").textContent = count > trendLimit ? `날짜는 최대 ${trendLimit}개까지 선택할 수 있습니다.` : "";
+  return checked;
+}
+function saveTrendPreferences(preference) {
+  const {id, scope} = trendEditor;
+  if (preference) trendPreferences[scope] = preference;
+  else delete trendPreferences[scope];
+  let saved = true;
+  try { localStorage.setItem(trendStorageKey, JSON.stringify(trendPreferences)); }
+  catch { saved = false; }
+  $("trend-editor").close();
+  refreshTrend(id);
+  const feedback = saved ? preference ? "표시 설정을 저장했습니다." : "최근 8회 자동 표시로 돌아갔습니다."
+    : "표시 설정을 이 화면에 적용했습니다. 브라우저에 저장하지 못했습니다.";
+  $(id + "-feedback").textContent = feedback;
 }
 function renderTrend(id, rows, denominator, message = "") {
   const chart = $(id);
-  const data = rows.map(({at, summary}, index) => ({
-    at, summary,
-    x: (index + 0.5) / rows.length,
-    y: summary?.total ? 1 - summary.match / summary.total : null
-  }));
-  const describe = ({at, summary}) => summary?.total ?
-    `${date(at)} · ${pct(summary.match, summary.total)} · AI ${number(summary.match)} / ${denominator} ${number(summary.total)}개` :
-    `${date(at)} · ${summary ? `${denominator} 0개` : "비중 집계 없음"}`;
+  const scope = trendScope(id);
+  const custom = Array.isArray(trendPreferences[scope]?.dates);
+  $(id + "-edit").disabled = !trendRecords(id).length;
+  $(id + "-range").textContent = custom ? "선택한 집계 날짜" : "최근 최대 8회";
+  const data = rows.map(({id: run, at, summary}, index) => {
+    const manual = trendOverride(scope, run);
+    const rate = manual ?? (summary?.total ? 100 * summary.match / summary.total : null);
+    return {at, summary, manual, x: (index + 0.5) / rows.length, y: rate === null ? null : 1 - rate / 100};
+  });
+  const describe = ({at, summary, manual}) => {
+    const original = summary?.total ?
+      `${pct(summary.match, summary.total)} · AI ${number(summary.match)} / ${denominator} ${number(summary.total)}개` :
+      summary ? `${denominator} 0개` : "비중 집계 없음";
+    return `${date(at)} · ${manual === null ? original : `${manual.toFixed(1)}% (수동) · 집계 ${original}`}`;
+  };
   const latest = data.at(-1);
   if (!data.some(point => point.y !== null)) {
-    const empty = latest ? describe(latest) + " · 표시할 비중이 없습니다." : "완료된 공식몰 수집 기록이 아직 없습니다.";
+    const empty = latest ? describe(latest) + " · 표시할 비중이 없습니다." :
+      custom && trendRecords(id).length ? "이 집계 범위에 선택한 날짜가 없습니다. 표시 편집에서 날짜를 골라 주세요." : "완료된 공식몰 수집 기록이 아직 없습니다.";
     chart.innerHTML = `<p class="trend-empty">${esc(message || empty)}</p>`;
     return;
   }
   chart.innerHTML = `<div class="trend-grid">
     <div class="trend-axis" aria-hidden="true">${[100, 75, 50, 25, 0].map(tick => `<span>${tick}%</span>`).join("")}</div>
     <div class="trend-plot"><canvas width="1200" height="180" aria-hidden="true"></canvas>
-      ${data.map((point, i) => point.y === null ? "" : `<button type="button" class="trend-point" data-point="${i}"
+      ${data.map((point, i) => point.y === null ? "" : `<button type="button" class="trend-point${point.manual === null ? "" : " trend-point-manual"}" data-point="${i}"
         style="--x:${point.x * 100}%;--y:${point.y * 100}%" aria-label="${esc(describe(point))}" title="${esc(describe(point))}"></button>`).join("")}
     </div>
     <div class="trend-dates" style="--points:${rows.length}">${data.map(point =>
       `<span title="${esc(describe(point))}">${esc(trendDate.format(new Date(point.at)))}</span>`).join("")}</div>
-  </div><p class="trend-value">${esc(describe(latest))}</p>${message ? `<p class="trend-warning">${esc(message)}</p>` : ""}`;
+  </div><p class="trend-value">${esc(describe(latest))}</p>${data.some(point => point.manual !== null) ? '<p class="trend-manual-legend">주황색 점 · 수동 비중</p>' : ""}${message ? `<p class="trend-warning">${esc(message)}</p>` : ""}`;
   const canvas = chart.querySelector("canvas");
   const line = canvas.getContext("2d");
   line.strokeStyle = getComputedStyle(chart).getPropertyValue("--accent").trim();
@@ -146,12 +238,12 @@ function renderTrend(id, rows, denominator, message = "") {
 function renderOverallTrend() {
   const recent = state.runs.filter(run => run.id !== seedId);
   const currentSummaries = new Map(recent.map(run => [run.id, run.summary]));
-  const runs = weeklyCatalog?.ready ? weeklyRuns : recent;
-  const rows = trendWindow(runs, current?.id).map(run => {
+  const records = trendRecords("overall-trend");
+  const rows = trendWindow("overall-trend", records).map(run => {
     if (run.id === current.id) return current;
     return run.summary?.total == null ? {...run, summary: currentSummaries.get(run.id)} : run;
   });
-  renderTrend("overall-trend", rows, "전체 상품", rows.length ? "" : "공식몰 수집 회차를 선택하면 추이를 볼 수 있습니다.");
+  renderTrend("overall-trend", rows, "전체 상품", records.length ? "" : "공식몰 수집 회차를 선택하면 추이를 볼 수 있습니다.");
 }
 function resetWeeklyData() {
   weekly = weeklyTrend = null;
@@ -172,25 +264,28 @@ function weeklyData(run, compare = "") {
 function renderWeeklyTrend() {
   if (!weeklyTrend?.entries) return;
   const brand = $("weekly-brand").value;
-  const rows = weeklyTrend.entries.map(({at, data}) => ({at, summary: brand ? data?.brands?.[brand] : data?.summary}));
+  const rows = weeklyTrend.entries.map(({id, at, data}) => ({id, at, summary: brand ? data?.brands?.[brand] : data?.summary}));
   const message = weeklyTrend.entries.some(entry => entry.failed) ? "일부 집계 기록을 불러오지 못했습니다." : "";
   renderTrend("weekly-trend", rows, "신규 상품", message);
 }
 async function loadWeeklyTrend(run) {
-  if (weeklyTrend?.run === run) return;
-  const request = {run};
+  const history = trendWindow("weekly-trend").reverse();
+  const key = JSON.stringify([run, history.map(({id}) => id)]);
+  if (weeklyTrend?.key === key) return;
+  const request = {key};
   weeklyTrend = request;
-  const history = trendWindow(weeklyRuns, run).reverse();
   if (!history.length) {
-    renderTrend("weekly-trend", [], "신규 상품");
+    request.entries = [];
+    renderWeeklyTrend();
     return;
   }
+  $("weekly-trend-edit").disabled = false;
   $("weekly-trend").innerHTML = '<p class="trend-empty">신규 상품 추이를 불러오는 중입니다.</p>';
   const entries = [];
   for (let index = 0; index < history.length; index += 3) {
     const batch = await Promise.all(history.slice(index, index + 3).map(async ({id, at}) => {
-      try { return {at, data: await weeklyData(id)}; }
-      catch { return {at, failed: true}; }
+      try { return {id, at, data: await weeklyData(id)}; }
+      catch { return {id, at, failed: true}; }
     }));
     if (weeklyTrend !== request) return;
     entries.push(...batch);
@@ -616,7 +711,33 @@ window.addEventListener("hashchange", go);
 $("runs").onchange = e => action(() => select(e.target.value));
 $("weekly-run").onchange = () => { updateWeeklyComparison(); loadWeekly(); };
 $("weekly-compare").onchange = loadWeekly;
-$("weekly-brand").onchange = () => { renderWeekly(); renderWeeklyTrend(); };
+$("weekly-brand").onchange = () => {
+  $("weekly-trend-feedback").textContent = "";
+  renderWeekly();
+  refreshTrend("weekly-trend");
+};
+for (const id of ["weekly-trend", "overall-trend"]) {
+  $(id + "-edit").onclick = () => openTrendEditor(id);
+}
+$("trend-editor-close").onclick = () => $("trend-editor").close();
+$("trend-editor-reset").onclick = () => saveTrendPreferences(null);
+$("trend-editor-rows").onchange = e => { if (e.target.type === "checkbox") updateTrendEditor(); };
+$("trend-editor-form").onsubmit = e => {
+  e.preventDefault();
+  const rows = updateTrendEditor();
+  if ($("trend-editor-save").disabled) return;
+  const dates = rows.map(row => row.dataset.run);
+  const {scope, defaultDates} = trendEditor;
+  const rates = {...trendPreferences[scope]?.rates};
+  for (const row of rows) {
+    const input = row.querySelector('[type="number"]');
+    if (input.value === "") delete rates[row.dataset.run];
+    else rates[row.dataset.run] = input.valueAsNumber;
+  }
+  const automatic = !Array.isArray(trendPreferences[scope]?.dates) && dates.length === defaultDates.length &&
+    dates.every((run, index) => run === defaultDates[index]);
+  saveTrendPreferences({dates: automatic ? null : dates, rates});
+};
 $("history").onclick = e => {
   const id = e.target.closest("[data-run]")?.dataset.run;
   if (id) action(() => select(id));
