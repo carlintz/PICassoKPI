@@ -10,7 +10,7 @@ const kinds = {
 };
 const generalModels = summary => summary.model - summary.match - summary.unclear;
 const needsReview = summary => summary.unknown + summary.unclear;
-const titles = {overview: "신상품 썸네일 현황", recent: "최근 집계", products: "상품 검토", settings: "수집 설정", guide: "사용 매뉴얼"};
+const titles = {overview: "신상품 썸네일 현황", products: "상품 검토", settings: "수집 설정", guide: "사용 매뉴얼"};
 const seedId = "20261124-000000-seed";
 const pageSize = 30;
 const trendLimit = 8;
@@ -55,9 +55,10 @@ function date(value) {
 }
 function go() {
   const hash = location.hash.slice(1);
-  const anchor = hash === "overall" || hash.startsWith("guide-") ? $(hash) : null;
+  const anchoredPage = hash === "recent" ? "settings" : hash === "overall" ? "overview" : null;
+  const anchor = anchoredPage || hash.startsWith("guide-") ? $(hash) : null;
   const guideSection = anchor?.classList.contains("guide-section");
-  const active = guideSection ? "guide" : Object.hasOwn(titles, hash) ? hash : "overview";
+  const active = anchoredPage ?? (guideSection ? "guide" : Object.hasOwn(titles, hash) ? hash : "overview");
   for (const key of Object.keys(titles)) {
     $(key).hidden = key !== active;
     document.querySelector(`[data-page="${key}"]`).setAttribute("aria-current", key === active ? "page" : "false");
@@ -66,7 +67,7 @@ function go() {
   if (active === "products") gallery();
   if (active === "overview") loadWeekly();
   if (active === "settings") loadScheduleLogs();
-  if (guideSection || hash === "overall") {
+  if (anchor && (guideSection || anchoredPage)) {
     anchor.focus({preventScroll: true});
     anchor.scrollIntoView({block: "start"});
   } else if (active === "guide") {
@@ -746,11 +747,12 @@ $("history").onclick = async e => {
   const id = e.target.closest("[data-run]")?.dataset.run;
   const list = $("history");
   if (!id || list.hasAttribute("aria-busy")) return;
+  const from = location.hash;
   list.setAttribute("aria-busy", "true");
   try {
     await action(async () => {
       await select(id);
-      if (location.hash === "#recent") location.hash = "overall";
+      if (location.hash === from) location.hash = "overall";
     });
   } finally {
     list.removeAttribute("aria-busy");

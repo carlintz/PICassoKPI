@@ -12,7 +12,6 @@
   </a>
   <nav aria-label="메뉴">
     <a href="#overview" data-page="overview"><span aria-hidden="true">◫</span> 대시보드</a>
-    <a href="#recent" data-page="recent"><span aria-hidden="true">◷</span> 최근 집계</a>
     <a href="#products" data-page="products"><span aria-hidden="true">▤</span> 상품 검토</a>
     <a href="#settings" data-page="settings"><span aria-hidden="true">&#x2699;&#xFE0E;</span> 수집 설정</a>
     <a href="#guide" data-page="guide"><span aria-hidden="true">▧</span> 사용 매뉴얼</a>
@@ -72,10 +71,6 @@
         <tbody id="comparison"></tbody>
       </table></div>
     </article>
-  </section>
-  <section id="recent" class="panel" aria-labelledby="title" hidden>
-    <p>수집 시점별 상품 수와 착장컷 비중을 확인할 수 있습니다. 기록을 선택하면 해당 회차의 전체 상품 현황이 열립니다.</p>
-    <div id="history"><p>집계 기록을 불러오는 중입니다.</p></div>
   </section>
   <section id="products" hidden>
     <div class="filters panel">
@@ -167,6 +162,10 @@
       </div>
       <div class="schedule-log-pages" hidden id="schedule-log-pages"><button id="schedule-log-prev" type="button">이전</button><span id="schedule-log-page"></span><button id="schedule-log-next" type="button">다음</button></div>
     </article>
+    <article id="recent" class="panel" aria-labelledby="recent-title" tabindex="-1">
+      <div class="panel-title"><div><h2 id="recent-title">최근 집계</h2><p>수집 시점별 상품 수와 착장컷 비중을 확인할 수 있습니다. 기록을 선택하면 해당 회차의 전체 상품 현황이 열립니다.</p></div></div>
+      <div id="history"><p>집계 기록을 불러오는 중입니다.</p></div>
+    </article>
   </section>
   <section id="guide" aria-label="사용 매뉴얼" hidden>
     <div class="guide-layout">
@@ -200,7 +199,7 @@
           <ol>
             <li>상단의 <strong>지금 수집</strong>을 누릅니다. 로그인 창이 뜨면 운영자 암호를 입력하면 수집이 시작됩니다.</li>
             <li><strong>수집·분류 중</strong> 메시지에서 진행 건수를 확인합니다. 이 단계에서 이미지 수집, 스타일코드 확인, 썸네일 분류가 진행됩니다.</li>
-            <li><strong>수집을 완료했습니다</strong>가 표시되면 대시보드에서 최신 회차를 확인합니다. 이전 결과는 <strong>전체 상품 현황</strong>의 <strong>집계 기록</strong>이나 사이드 메뉴의 <strong>최근 집계</strong>에서 열 수 있습니다.</li>
+            <li><strong>수집을 완료했습니다</strong>가 표시되면 대시보드에서 최신 회차를 확인합니다. 이전 결과는 <strong>전체 상품 현황</strong>의 <strong>집계 기록</strong>이나 <strong>수집 설정</strong>의 <strong>최근 집계</strong>에서 열 수 있습니다.</li>
           </ol>
         </section>
 
