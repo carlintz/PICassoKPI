@@ -19,7 +19,7 @@ from references import (GROUPS, REFERENCE_PREVIEW_HEADERS, REFERENCE_PREVIEW_PRE
                         reference_path)
 from reviews import apply_review, review_changes
 from schedule_rules import LOG_PAGE_SIZE, SEOUL, advance_schedule, failure_reason, is_due, next_occurrence, parse_schedule, schedule_value
-from snapshots import SEED_ID, local_weekly, public, seed_snapshot
+from snapshots import SEED_ID, local_weekly, public, seed_snapshot, summarize
 from vision import Vision
 
 ROOT = Path(__file__).resolve().parent
@@ -223,7 +223,12 @@ def results(run_id):
 def weekly_runs():
     runs = [load(path) for path in files() if path.stem != "run-" + SEED_ID]
     runs.sort(key=lambda run: (datetime.fromisoformat(run["at"]), run["id"]), reverse=True)
-    return jsonify(runs=[{"id": run["id"], "at": run["at"]} for run in runs])
+    catalog = []
+    for run in runs:
+        summary = summarize(run["products"])
+        catalog.append({"id": run["id"], "at": run["at"],
+                        "summary": {key: summary[key] for key in ("total", "match")}})
+    return jsonify(runs=catalog)
 
 
 @app.get("/api/runs/<run_id>/weekly")

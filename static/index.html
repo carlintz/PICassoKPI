@@ -34,6 +34,11 @@
         </div>
       </div>
       <div id="weekly-metrics" class="metrics" hidden></div>
+      <section class="panel trend-panel" aria-labelledby="weekly-trend-title">
+        <h3 id="weekly-trend-title">AI 모델 착장컷 비중 추이</h3>
+        <p>최근 최대 8회 · 회차별 최근 7일 자동 비교 · 신규 상품 대비</p>
+        <div id="weekly-trend"><p class="trend-empty">신규 상품 추이를 불러오는 중입니다.</p></div>
+      </section>
     </section>
     <section class="overview-summary" aria-labelledby="overall-title">
       <div class="scope">
@@ -41,6 +46,11 @@
         <label>집계 기록 <select id="runs" aria-label="전체 현황 집계 기록"></select></label>
       </div>
       <div id="metrics" class="metrics"></div>
+      <section class="panel trend-panel" aria-labelledby="overall-trend-title">
+        <h3 id="overall-trend-title">AI 모델 착장컷 비중 추이</h3>
+        <p>최근 최대 8회 · 회차별 전체 상품 대비</p>
+        <div id="overall-trend"><p class="trend-empty">전체 상품 추이를 불러오는 중입니다.</p></div>
+      </section>
     </section>
     <section class="panel" aria-labelledby="brand-composition-title">
       <div class="panel-title"><div><h2 id="brand-composition-title">브랜드별 썸네일 구성</h2><p>브랜드와 카테고리별 전체 상품 대비 AI 모델 착장컷 비중입니다.</p></div></div>
@@ -191,10 +201,12 @@
             <li><strong>전체 브랜드·스파오·후아유</strong> 중 원하는 범위를 선택합니다. 신규 상품 수와 상품 단독컷, 일반 모델 착장컷, AI 모델 착장컷을 볼 수 있습니다.</li>
           </ol>
           <p>신규 집계에서는 스타일코드가 확인된 상품을 같은 브랜드 안에서 코드당 한 번씩 셉니다. 각 카드의 비중은 선택한 범위의 신규 상품 수를 기준으로 계산합니다. 완료된 공식몰 수집 기록이 두 건 이상 있어야 비교 결과가 표시됩니다.</p>
+          <p><strong>AI 모델 착장컷 비중 추이</strong>는 선택한 브랜드와 집계 기록 기준으로 완료된 공식몰 수집 회차를 최근 최대 8회까지 보여줍니다. 각 회차의 최근 7일 자동 비교 결과를 사용합니다. 점을 선택하면 집계 시각과 AI 모델 착장컷 수, 신규 상품 수를 확인할 수 있습니다.</p>
           <h3>전체 상품 현황과 브랜드 차트</h3>
           <p><strong>전체 상품 현황</strong>의 집계 기록은 위쪽 신규 모니터링과 별도로 선택합니다. 같은 브랜드에서 두 탭에 노출된 상품은 브랜드 합계에서 상품 ID당 한 건으로 셉니다.</p>
           <ul>
             <li><strong>전체 상품 현황</strong> 카드의 비중은 상품 단독컷, 일반 모델 착장컷, AI 모델 착장컷의 상품 수를 각각 전체 상품 수로 나눈 값입니다.</li>
+            <li>전체 상품의 <strong>AI 모델 착장컷 비중 추이</strong>는 선택한 기록까지 최근 최대 8회의 AI 모델 착장컷 비중을 보여줍니다. 두 그래프의 날짜는 한국 시간 기준입니다.</li>
             <li><strong>브랜드별 썸네일 구성</strong>의 도넛과 탭별 비중은 각각 해당 브랜드와 탭의 전체 상품 수를 기준으로 계산합니다. 예를 들어 전체 상품 100개 중 AI 모델 착장컷이 30개면 30%입니다. 브랜드의 <strong>AI 상품 보기</strong>나 탭별 비중을 누르면 해당 썸네일 목록으로 이동합니다.</li>
             <li><strong>AI 모델 착장컷</strong> 표에는 탭별로 전체 상품 대비 비중과 전체 모델 착장컷 대비 비중이 함께 표시됩니다. 전체 모델 착장컷에는 얼굴이 검출됐고 검토가 필요한 상품도 포함됩니다.</li>
           </ul>

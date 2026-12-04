@@ -13,11 +13,14 @@ const needsReview = summary => summary.unknown + summary.unclear;
 const titles = {overview: "신상품 썸네일 현황", products: "상품 검토", settings: "수집 설정", guide: "사용 매뉴얼"};
 const seedId = "20261124-000000-seed";
 const pageSize = 30;
+const trendLimit = 8;
+const trendDate = new Intl.DateTimeFormat("en-US", {timeZone: "Asia/Seoul", month: "numeric", day: "numeric"});
 const selection = new Set();
 let demo, state, current, editing, page = 0, lastJob, syncing = false, uploading = false, loginAction;
 let savingBulk = false;
-let weekly, weeklyCatalog;
+let weekly, weeklyCatalog, weeklyTrend;
 let weeklyRuns = [];
+const automaticWeekly = new Map();
 let scheduleDirty = false, logPage = 1, logRequest, loggedJob;
 let referencePreviewRequest;
 
@@ -89,6 +92,112 @@ function renderMetrics(id, s, isWeekly = false) {
   $(id).innerHTML = metrics.map(([title, count, label]) =>
     `<div class="metric"><span>${title}</span><strong>${number(count)}</strong><small>${label}</small></div>`).join("");
 }
+function trendWindow(runs, id) {
+  const index = runs.findIndex(run => run.id === id);
+  return index === -1 ? [] : runs.slice(index, index + trendLimit).reverse();
+}
+function renderTrend(id, rows, denominator, message = "") {
+  const chart = $(id);
+  const data = rows.map(({at, summary}, index) => ({
+    at, summary,
+    x: (index + 0.5) / rows.length,
+    y: summary?.total ? 1 - summary.match / summary.total : null
+  }));
+  const describe = ({at, summary}) => summary?.total ?
+    `${date(at)} · ${pct(summary.match, summary.total)} · AI ${number(summary.match)} / ${denominator} ${number(summary.total)}개` :
+    `${date(at)} · ${summary ? `${denominator} 0개` : "비중 집계 없음"}`;
+  const latest = data.at(-1);
+  if (!data.some(point => point.y !== null)) {
+    const empty = latest ? describe(latest) + " · 표시할 비중이 없습니다." : "완료된 공식몰 수집 기록이 아직 없습니다.";
+    chart.innerHTML = `<p class="trend-empty">${esc(message || empty)}</p>`;
+    return;
+  }
+  chart.innerHTML = `<div class="trend-grid">
+    <div class="trend-axis" aria-hidden="true">${[100, 75, 50, 25, 0].map(tick => `<span>${tick}%</span>`).join("")}</div>
+    <div class="trend-plot"><canvas width="1200" height="180" aria-hidden="true"></canvas>
+      ${data.map((point, i) => point.y === null ? "" : `<button type="button" class="trend-point" data-point="${i}"
+        style="--x:${point.x * 100}%;--y:${point.y * 100}%" aria-label="${esc(describe(point))}" title="${esc(describe(point))}"></button>`).join("")}
+    </div>
+    <div class="trend-dates" style="--points:${rows.length}">${data.map(point =>
+      `<span title="${esc(describe(point))}">${esc(trendDate.format(new Date(point.at)))}</span>`).join("")}</div>
+  </div><p class="trend-value">${esc(describe(latest))}</p>${message ? `<p class="trend-warning">${esc(message)}</p>` : ""}`;
+  const canvas = chart.querySelector("canvas");
+  const line = canvas.getContext("2d");
+  line.strokeStyle = getComputedStyle(chart).getPropertyValue("--accent").trim();
+  line.lineWidth = 2;
+  line.beginPath();
+  let connected = false;
+  for (const {x, y} of data) {
+    if (y !== null) {
+      const px = x * canvas.width;
+      const py = y * canvas.height;
+      if (connected) line.lineTo(px, py);
+      else line.moveTo(px, py);
+    }
+    connected = y !== null;
+  }
+  line.stroke();
+  const value = chart.querySelector(".trend-value");
+  for (const button of chart.querySelectorAll("[data-point]")) {
+    const show = () => { value.textContent = describe(data[Number(button.dataset.point)]); };
+    button.onfocus = button.onmouseenter = button.onclick = show;
+  }
+}
+function renderOverallTrend() {
+  const recent = state.runs.filter(run => run.id !== seedId);
+  const currentSummaries = new Map(recent.map(run => [run.id, run.summary]));
+  const runs = weeklyCatalog?.ready ? weeklyRuns : recent;
+  const rows = trendWindow(runs, current?.id).map(run => {
+    if (run.id === current.id) return current;
+    return run.summary?.total == null ? {...run, summary: currentSummaries.get(run.id)} : run;
+  });
+  renderTrend("overall-trend", rows, "전체 상품", rows.length ? "" : "공식몰 수집 회차를 선택하면 추이를 볼 수 있습니다.");
+}
+function resetWeeklyData() {
+  weekly = weeklyTrend = null;
+  automaticWeekly.clear();
+}
+function weeklyData(run, compare = "") {
+  const url = `/api/runs/${encodeURIComponent(run)}/weekly`;
+  if (compare) return api(`${url}?compare=${encodeURIComponent(compare)}`);
+  if (!automaticWeekly.has(run)) {
+    const request = api(url).catch(error => {
+      if (automaticWeekly.get(run) === request) automaticWeekly.delete(run);
+      throw error;
+    });
+    automaticWeekly.set(run, request);
+  }
+  return automaticWeekly.get(run);
+}
+function renderWeeklyTrend() {
+  if (!weeklyTrend?.entries) return;
+  const brand = $("weekly-brand").value;
+  const rows = weeklyTrend.entries.map(({at, data}) => ({at, summary: brand ? data?.brands?.[brand] : data?.summary}));
+  const message = weeklyTrend.entries.some(entry => entry.failed) ? "일부 집계 기록을 불러오지 못했습니다." : "";
+  renderTrend("weekly-trend", rows, "신규 상품", message);
+}
+async function loadWeeklyTrend(run) {
+  if (weeklyTrend?.run === run) return;
+  const request = {run};
+  weeklyTrend = request;
+  const history = trendWindow(weeklyRuns, run).reverse();
+  if (!history.length) {
+    renderTrend("weekly-trend", [], "신규 상품");
+    return;
+  }
+  $("weekly-trend").innerHTML = '<p class="trend-empty">신규 상품 추이를 불러오는 중입니다.</p>';
+  const entries = [];
+  for (let index = 0; index < history.length; index += 3) {
+    const batch = await Promise.all(history.slice(index, index + 3).map(async ({id, at}) => {
+      try { return {at, data: await weeklyData(id)}; }
+      catch { return {at, failed: true}; }
+    }));
+    if (weeklyTrend !== request) return;
+    entries.push(...batch);
+  }
+  request.entries = entries.reverse();
+  renderWeeklyTrend();
+}
 function renderWeekly() {
   const brand = $("weekly-brand").value;
   const data = weekly?.data;
@@ -110,7 +219,7 @@ function updateWeeklyComparison() {
 async function loadWeeklyCatalog(revision) {
   const request = {revision};
   weeklyCatalog = request;
-  weekly = null;
+  resetWeeklyData();
   $("weekly-run").disabled = true;
   $("weekly-compare").disabled = true;
   $("weekly-brand").disabled = true;
@@ -128,10 +237,12 @@ async function loadWeeklyCatalog(revision) {
     picker.disabled = !runs.length;
     updateWeeklyComparison();
     request.ready = true;
+    renderOverallTrend();
   } catch {
     if (weeklyCatalog !== request) return;
     weeklyCatalog = undefined;
     $("weekly-status").textContent = "수집 기록을 불러오지 못했습니다.";
+    renderTrend("weekly-trend", [], "신규 상품", "신규 상품 추이를 불러오지 못했습니다.");
   }
 }
 async function loadWeekly() {
@@ -141,6 +252,7 @@ async function loadWeekly() {
   if (!weeklyCatalog?.ready || $("overview").hidden) return;
   const run = $("weekly-run").value;
   const compare = $("weekly-compare").value;
+  loadWeeklyTrend(run);
   if (weekly?.run === run && weekly.compare === compare) return;
   const request = {run, compare};
   weekly = request;
@@ -153,8 +265,7 @@ async function loadWeekly() {
   }
   status.textContent = "신규 상품을 비교하는 중입니다.";
   try {
-    const query = compare ? `?compare=${encodeURIComponent(compare)}` : "";
-    const data = await api(`/api/runs/${encodeURIComponent(run)}/weekly${query}`);
+    const data = await weeklyData(run, compare);
     if (weekly !== request) return;
     if (!data?.summary) {
       status.textContent = "완료된 공식몰 수집 기록이 두 건 이상이면 비교 결과를 표시합니다.";
@@ -206,6 +317,7 @@ function render() {
   const s = current.summary;
   $("source").textContent = `${current.source} · ${number(needsReview(s))}개 검토 필요 · ${s.code}/${s.total}개 스타일코드 확인`;
   renderMetrics("metrics", s);
+  renderOverallTrend();
   renderBrandCharts(current.groups);
   $("comparison").innerHTML = current.groups.filter(g => g.tab).map(g =>
     `<tr><th scope="row">${esc(brands[g.brand])} ${esc(g.tab)}</th><td>${number(g.total)}</td>
@@ -504,7 +616,7 @@ window.addEventListener("hashchange", go);
 $("runs").onchange = e => action(() => select(e.target.value));
 $("weekly-run").onchange = () => { updateWeeklyComparison(); loadWeekly(); };
 $("weekly-compare").onchange = loadWeekly;
-$("weekly-brand").onchange = renderWeekly;
+$("weekly-brand").onchange = () => { renderWeekly(); renderWeeklyTrend(); };
 $("history").onclick = e => {
   const id = e.target.closest("[data-run]")?.dataset.run;
   if (id) action(() => select(id));
@@ -626,7 +738,8 @@ $("bulk-review").onsubmit = async e => {
     renderSelection();
   }
   if (!result) return;
-  weekly = null;
+  weeklyCatalog = undefined;
+  resetWeeklyData();
   const message = `${number(result.updated)}개 상품의 분류를 저장했습니다.`;
   try {
     if (current.id === id) await select(id);
@@ -714,7 +827,8 @@ $("review").onsubmit = async e => {
     return;
   }
   if (editing === item) $("edit").close();
-  weekly = null;
+  weeklyCatalog = undefined;
+  resetWeeklyData();
   await action(async () => {
     if (current.id === run_id) await select(run_id);
     notice("상품 분류를 저장했습니다.");

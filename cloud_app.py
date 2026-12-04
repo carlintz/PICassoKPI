@@ -147,9 +147,11 @@ def results(run_id):
 
 @app.get("/api/weekly/runs")
 def weekly_runs():
-    runs = db.all_rows("picasso_runs", {"select": "id,created_at", "status": "eq.complete",
+    columns = "id,created_at,total:summary->summary->total,match:summary->summary->match"
+    runs = db.all_rows("picasso_runs", {"select": columns, "status": "eq.complete",
                                        "id": f"neq.{db.BASELINE_ID}", "order": "created_at.desc,id.desc"})
-    return jsonify(runs=[{"id": run["id"], "at": run["created_at"]} for run in runs])
+    return jsonify(runs=[{"id": run["id"], "at": run["created_at"],
+                          "summary": {"total": run["total"], "match": run["match"]}} for run in runs])
 
 
 @app.get("/api/runs/<run_id>/weekly")
