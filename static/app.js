@@ -642,8 +642,27 @@ async function loadScheduleLogs() {
     if (logRequest === request) status.textContent = "실행 기록을 불러오지 못했습니다. 새로고침을 눌러 주세요.";
   }
 }
+let syncTimer;
+let syncPending = false;
+
+function scheduleSync() {
+  clearTimeout(syncTimer);
+  if (document.hidden || demo) return;
+  const delay = state?.job?.state === "running" ? 15000 : 300000;
+  syncTimer = setTimeout(() => action(sync), delay);
+}
+
+document.addEventListener("visibilitychange", () => {
+  clearTimeout(syncTimer);
+  if (!document.hidden && !demo && !syncing) action(sync);
+});
+
 async function sync(initial = false) {
-  if (syncing) return;
+  if (syncing) {
+    syncPending = true;
+    return;
+  }
+  clearTimeout(syncTimer);
   syncing = true;
   try {
     if (!demo) {
@@ -699,7 +718,15 @@ async function sync(initial = false) {
       loggedJob = latestJob;
       if (logPage === 1) loadScheduleLogs();
     }
-  } finally { syncing = false; }
+  } finally {
+    syncing = false;
+    if (syncPending) {
+      syncPending = false;
+      await sync();
+    } else {
+      scheduleSync();
+    }
+  }
 }
 function renderHistory() {
   const markup = state.runs.slice(0, 6).map(r =>
@@ -973,4 +1000,3 @@ $("review").onsubmit = async e => {
 };
 go();
 action(() => sync(true));
-setInterval(() => action(sync), 4500);
